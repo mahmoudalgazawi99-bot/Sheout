@@ -3,8 +3,12 @@ import { supabase } from '@/lib/supabaseClient';
 import CartLink from '@/components/CartLink';
 import LangToggle from '@/components/LangToggle';
 import InstallPrompt from '@/components/InstallPrompt';
+import ProductCard from '@/components/ProductCard';
+import RecentlyViewed from '@/components/RecentlyViewed';
+import { FavLink } from '@/components/FavButton';
 import { getLang } from '@/lib/serverlang';
-import { t, money, pick } from '@/lib/i18n';
+import { t } from '@/lib/i18n';
+import { flashActive } from '@/lib/pricing';
 import { theme } from '@/lib/theme';
 
 export const dynamic = 'force-dynamic';
@@ -20,14 +24,6 @@ export const viewport = {
 
 const CATEGORIES = ['Women', 'Men', 'Kids', 'Shoes', 'Sports', 'Accessories'];
 
-function firstImage(images) {
-  if (!Array.isArray(images) || images.length === 0) return null;
-  const first = images[0];
-  if (typeof first === 'string') return first;
-  if (first && typeof first === 'object' && first.url) return String(first.url);
-  return null;
-}
-
 function SectionTitle({ children }) {
   return (
     <div style={{ margin: '28px 0 14px' }}>
@@ -37,40 +33,11 @@ function SectionTitle({ children }) {
   );
 }
 
-function ProductGrid({ products, lang }) {
-  const card = {
-    background: theme.card,
-    borderRadius: theme.radius,
-    overflow: 'hidden',
-    boxShadow: theme.shadow,
-    border: `1px solid ${theme.line}`,
-    textDecoration: 'none',
-    color: 'inherit',
-    display: 'block',
-  };
+function Grid({ products, lang, now }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 14 }}>
       {products.map((p) => (
-        <Link key={p.id} href={`/products/${p.id}`} style={card}>
-          <img
-            src={firstImage(p.images) || ''}
-            alt={pick(lang, p.name, p.name_ar)}
-            style={{ width: '100%', aspectRatio: '4 / 5', objectFit: 'cover', background: theme.goldSoft, display: 'block' }}
-          />
-          <div style={{ padding: '12px 14px' }}>
-            <b style={{ fontSize: 14, display: 'block' }}>{pick(lang, p.name, p.name_ar)}</b>
-            <div style={{ marginTop: 6 }}>
-              {p.sale_price ? (
-                <>
-                  <b style={{ color: theme.gold }}>{money(lang, p.sale_price)}</b>{' '}
-                  <s style={{ color: theme.muted, fontSize: 12 }}>{money(lang, p.price)}</s>
-                </>
-              ) : (
-                <b>{money(lang, p.price)}</b>
-              )}
-            </div>
-          </div>
-        </Link>
+        <ProductCard key={p.id} p={p} lang={lang} now={now} />
       ))}
     </div>
   );
@@ -78,26 +45,33 @@ function ProductGrid({ products, lang }) {
 
 export default async function Home() {
   const lang = await getLang();
+  const now = Date.now();
 
-  const [newRes, offersRes] = await Promise.all([
+  const [newRes, saleRes, flashRes] = await Promise.all([
     supabase
       .from('products')
-      .select('id, name, name_ar, price, sale_price, images')
+      .select('*')
       .eq('status', 'active')
       .order('created_at', { ascending: false })
       .limit(8),
     supabase
       .from('products')
-      .select('id, name, name_ar, price, sale_price, images')
+      .select('*')
       .eq('status', 'active')
       .not('sale_price', 'is', null)
       .order('created_at', { ascending: false })
-      .limit(6),
+      .limit(12),
+    supabase.from('products').select('*').eq('status', 'active').not('flash_price', 'is', null).limit(30),
   ]);
 
   const newProducts = newRes.data ?? [];
-  const offers = offersRes.data ?? [];
-  const hasError = newRes.error || offersRes.error;
+  const flash = (flashRes.error ? [] : flashRes.data ?? [])
+    .filter((p) => flashActive(p, now))
+    .sort((a, b) => new Date(a.flash_ends_at) - new Date(b.flash_ends_at));
+  const flashIds = new Set(flash.map((p) => p.id));
+  const sale = (saleRes.data ?? []).filter((p) => !flashIds.has(p.id));
+  const offers = [...flash, ...sale].slice(0, 8);
+  const hasError = newRes.error || saleRes.error;
 
   return (
     <main style={{ maxWidth: 720, margin: '0 auto', padding: 16 }}>
@@ -110,6 +84,7 @@ export default async function Home() {
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <LangToggle />
+          <FavLink />
           <CartLink />
         </div>
       </div>
@@ -156,15 +131,17 @@ export default async function Home() {
 
       {hasError && <p style={{ color: '#b00' }}>{t(lang, 'loadError')}</p>}
 
-      <SectionTitle>{t(lang, 'newArrivals')}</SectionTitle>
-      <ProductGrid products={newProducts} lang={lang} />
-
       {offers.length > 0 && (
         <>
-          <SectionTitle>{lang === 'ar' ? 'عروض خاصة' : 'Special Offers'}</SectionTitle>
-          <ProductGrid products={offers} lang={lang} />
+          <SectionTitle>{lang === 'ar' ? (flash.length > 0 ? '⚡ عروض خاصة' : 'عروض خاصة') : flash.length > 0 ? '⚡ Special Offers' : 'Special Offers'}</SectionTitle>
+          <Grid products={offers} lang={lang} now={now} />
         </>
       )}
+
+      <SectionTitle>{t(lang, 'newArrivals')}</SectionTitle>
+      <Grid products={newProducts} lang={lang} now={now} />
+
+      <RecentlyViewed lang={lang} />
     </main>
   );
 }
