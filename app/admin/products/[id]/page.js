@@ -4,6 +4,8 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { isAdmin } from '@/lib/adminauth';
 import ProductEditor from '@/components/producteditor';
 import StockEditor from '@/components/stockeditor';
+import OfferEditor from '@/components/offereditor';
+import { flashActive } from '@/lib/pricing';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,6 +49,12 @@ export default async function AdminProductPage({ params }) {
     variants = vr ?? [];
   } catch {}
 
+  const active = flashActive(p);
+  const endsLabel =
+    active && p.flash_ends_at
+      ? new Date(p.flash_ends_at).toLocaleString('ar-JO', { timeZone: 'Asia/Amman', dateStyle: 'short', timeStyle: 'short' })
+      : '';
+
   return (
     <main dir="rtl" lang="ar" style={wrap}>
       <Link href="/admin/products" style={{ color: '#111', textDecoration: 'none', fontSize: 14 }}>
@@ -59,6 +67,14 @@ export default async function AdminProductPage({ params }) {
           فتح صفحة المنتج
         </Link>
       </div>
+
+      <OfferEditor
+        productId={p.id}
+        price={Number(p.price)}
+        active={active}
+        flashPrice={active ? Number(p.flash_price) : null}
+        endsLabel={endsLabel}
+      />
 
       <StockEditor productId={p.id} initial={variants} />
 
