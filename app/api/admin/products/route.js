@@ -29,7 +29,7 @@ export async function POST(request) {
 
   const { data: product } = await supabaseAdmin
     .from('products')
-    .select('id, images, sizes, colors')
+    .select('id, images, sizes, colors, price')
     .eq('id', id)
     .maybeSingle();
   if (!product) return fail('المنتج غير موجود', 404);
@@ -141,6 +141,31 @@ export async function POST(request) {
     const { error } = await supabaseAdmin.from('products').update({ quantity: sum }).eq('id', id);
     if (error) return fail('تعذّر تحديث الكمية الكلية', 500);
     return NextResponse.json({ ok: true, total: sum });
+  }
+
+  if (action === 'set_offer') {
+    const fp = Math.round(Number(body.flash_price) * 100) / 100;
+    const hours = Math.floor(Number(body.hours));
+    if (!Number.isFinite(fp) || fp <= 0) return fail('اكتب سعر العرض');
+    if (fp >= Number(product.price)) return fail('سعر العرض لازم يكون أقل من السعر الأصلي');
+    if (!Number.isInteger(hours) || hours < 1 || hours > 24 * 14) return fail('مدة غير صحيحة');
+
+    const ends = new Date(Date.now() + hours * 3600000).toISOString();
+    const { error } = await supabaseAdmin
+      .from('products')
+      .update({ flash_price: fp, flash_ends_at: ends })
+      .eq('id', id);
+    if (error) return fail('تعذّر الحفظ. تأكد إنك نفّذت أمر القاعدة', 500);
+    return NextResponse.json({ ok: true, ends });
+  }
+
+  if (action === 'clear_offer') {
+    const { error } = await supabaseAdmin
+      .from('products')
+      .update({ flash_price: null, flash_ends_at: null })
+      .eq('id', id);
+    if (error) return fail('تعذّر الحفظ', 500);
+    return NextResponse.json({ ok: true });
   }
 
   return fail('إجراء غير معروف');
