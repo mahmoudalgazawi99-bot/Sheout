@@ -6,6 +6,7 @@ import { dayKey } from '@/lib/analytics';
 import { normalizePhone } from '@/lib/phone';
 import { deliveryFeeFor } from '@/lib/shipping';
 import { SERVED, cleanMapUrl, composeAddress } from '@/lib/address';
+import { effectivePrice } from '@/lib/pricing';
 
 const r2 = (n) => Math.round(n * 100) / 100;
 const bad = (message, status = 400) => NextResponse.json({ error: message }, { status });
@@ -107,7 +108,7 @@ export async function POST(request) {
   const ids = [...new Set(lines.map((l) => l.productId))];
   const { data: products, error: productsError } = await supabaseAdmin
     .from('products')
-    .select('id, store_id, name, price, sale_price, quantity, status')
+    .select('*')
     .in('id', ids);
 
   if (productsError || !products) return bad('Could not verify your cart', 400);
@@ -126,6 +127,7 @@ export async function POST(request) {
   const byId = new Map(products.map((p) => [p.id, p]));
   const qtyByProduct = {};
   const qtyByVariant = {};
+  const nowMs = Date.now();
 
   for (const l of lines) {
     const p = byId.get(l.productId);
@@ -151,7 +153,7 @@ export async function POST(request) {
       if (qtyByProduct[l.productId] > Number(p.quantity)) return bad(`Not enough stock for ${p.name}`);
     }
 
-    l.price = Number(p.sale_price || p.price);
+    l.price = effectivePrice(p, nowMs);
     l.storeId = p.store_id;
   }
 
