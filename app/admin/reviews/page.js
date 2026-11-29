@@ -8,19 +8,28 @@ import { ReviewToggle } from '@/components/adminfeedbackactions';
 
 export const dynamic = 'force-dynamic';
 
+const FIT_AR = { small: 'صغير', true: 'مظبوط', large: 'كبير' };
+
 export default async function ReviewsPage() {
   if (!(await isAdmin())) redirect('/admin/login');
 
   let list = [];
   let loadError = false;
   try {
-    const { data, error } = await supabaseAdmin
+    let res = await supabaseAdmin
       .from('product_reviews')
-      .select('id, rating, comment, display_name, status, created_at, products(name, name_ar, product_no), orders(id, order_no)')
+      .select('id, rating, comment, display_name, status, created_at, fit, photo_url, products(name, name_ar, product_no), orders(id, order_no)')
       .order('created_at', { ascending: false })
       .limit(60);
-    if (error) loadError = true;
-    else list = data ?? [];
+    if (res.error) {
+      res = await supabaseAdmin
+        .from('product_reviews')
+        .select('id, rating, comment, display_name, status, created_at, products(name, name_ar, product_no), orders(id, order_no)')
+        .order('created_at', { ascending: false })
+        .limit(60);
+    }
+    if (res.error) loadError = true;
+    else list = res.data ?? [];
   } catch {
     loadError = true;
   }
@@ -60,7 +69,13 @@ export default async function ReviewsPage() {
               <span style={{ fontSize: 12, color: '#777' }}>{ago(r.created_at)}</span>
             </div>
             <div style={{ color: '#b8924a', fontSize: 20, marginTop: 4 }}>{stars(r.rating)}</div>
+            {r.fit && FIT_AR[r.fit] ? <div style={{ fontSize: 13, color: '#555' }}>المقاس: {FIT_AR[r.fit]}</div> : null}
             {r.comment ? <div style={{ marginTop: 4, fontSize: 15, lineHeight: 1.7 }}>{r.comment}</div> : null}
+            {r.photo_url ? (
+              <a href={r.photo_url} target="_blank" rel="noreferrer">
+                <img src={r.photo_url} alt="" style={{ width: 96, height: 116, objectFit: 'cover', borderRadius: 10, marginTop: 8 }} />
+              </a>
+            ) : null}
             <div style={{ fontSize: 12, color: '#777', marginTop: 6 }}>
               {r.display_name}
               {ord.id ? (
